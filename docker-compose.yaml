@@ -1,0 +1,64 @@
+services:
+
+  postgres:
+    image: postgres:17
+    env_file:
+      - .env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  migrate:
+    build: ./backend
+    working_dir: /app
+    command: >
+      sh -c "python manage.py migrate &&
+             python manage.py collectstatic --noinput"
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - static_volume:/app/staticfiles
+
+  backend:
+    build: ./backend
+    working_dir: /app
+    command: gunicorn lab1.wsgi:application --bind 0.0.0.0:8000
+    env_file:
+      - .env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - static_volume:/app/staticfiles
+
+  nginx:
+    image: nginx:stable
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      backend:
+        condition: service_started
+    volumes:
+      - ./nginx/templates/default.conf.template:/etc/nginx/templates/default.conf.template
+      - static_volume:/static
+    secrets:
+      - server_key
+      - server_crt
+
+secrets:
+  server_key:
+    file: ./secrets/lab2.key
+  server_crt:
+    file: ./secrets/lab2.crt
+
+volumes:
+  postgres_data:
+  static_volume:
